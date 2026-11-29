@@ -127,6 +127,9 @@ export const unlockTransactionSchema = Joi.object<UnlockTransactionRequest>({
   }),
 });
 export const matchTransactionSchema = Joi.object<MatchTransactionRequest>({
-  transactionId: deleteTransactionIdSchema,
+  transactionIds: Joi.array()
+    .items(deleteTransactionIdSchema)
+    .min(1)
+    .required(),
   isMatched: Joi.boolean().strict().required(),
 });

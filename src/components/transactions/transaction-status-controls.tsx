@@ -38,7 +38,7 @@ export function TransactionMatchControl({
 }: {
   transaction: Transaction;
 }) {
-  const mutation = useTransactionMatch(transaction._id);
+  const mutation = useTransactionMatch();
   const pending = useTransactionStatusPending(transaction._id);
   const submitting = useRef(false);
   const blocked = transaction.isLocked || transaction.isDeleted;
@@ -53,7 +53,10 @@ export function TransactionMatchControl({
       return;
     submitting.current = true;
     try {
-      await mutation.mutateAsync(checked);
+      await mutation.mutateAsync({
+        transactionIds: [transaction._id],
+        isMatched: checked,
+      });
     } catch {
       /* Reported by the mutation. */
     } finally {
@@ -219,7 +222,8 @@ function TransactionLockDialog({
         <div className="bg-muted/30 my-5 flex flex-wrap justify-between gap-3 rounded-lg border p-4 text-sm">
           <span className="min-w-0 wrap-break-word">{transaction.party}</span>
           <span className="font-medium tabular-nums">
-            {formatTransactionAmount(transaction.amount, transaction.type) ?? '—'}
+            {formatTransactionAmount(transaction.amount, transaction.type) ??
+              '—'}
           </span>
         </div>
         <form

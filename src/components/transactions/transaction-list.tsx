@@ -1,12 +1,14 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   useTable,
+  type RowSelectionState,
   type PaginationState,
   type SortingState,
 } from '@tanstack/react-table';
 import {
+  LoaderCircle,
   Trash2,
   MoreHorizontal,
   Pencil,
@@ -31,6 +33,16 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from '@/components/ui/dropdown-menu';
+import { useIsMutating } from '@tanstack/react-query';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogCancel,
+  AlertDialogAction,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import {
   Table,
@@ -47,7 +59,7 @@ import {
   transactionColumns,
   transactionFeatures,
 } from '@/components/transactions/transaction-columns';
-import { useTransactions } from '@/hooks/use-transactions';
+import { useTransactions, useTransactionMatch } from '@/hooks/use-transactions';
 import { DeleteTransactionDialog } from '@/components/transactions/delete-transaction-dialog';
 import { TransactionPdfDialog } from '@/components/transactions/transaction-pdf-dialog';
 import { TransactionDialog } from '@/components/transactions/add-transaction-dialog';
@@ -55,18 +67,78 @@ import {
   EMPTY_FILTERS,
   TransactionFilterToolbar,
 } from '@/components/transactions/transaction-filters';
-import type { Transaction, TransactionFilters } from '@/types/transaction';
+import type {
+  Transaction,
+  TransactionFilters,
+  MatchTransactionRequest,
+} from '@/types/transaction';
 import { getErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/utils';
 import { formatTransactionAmount } from '@/utils/transaction-format';
 
 export function TransactionList() {
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  const [bulkRequest, setBulkRequest] =
+    useState<MatchTransactionRequest | null>(null);
+  const bulkMutation = useTransactionMatch();
+  const bulkSubmitting = useRef(false);
+  const statusPending =
+    useIsMutating({
+      predicate: (mutation) =>
+        mutation.options.mutationKey?.[0] === 'transactions' &&
+        ['match', 'lock', 'unlock'].includes(
+          String(mutation.options.mutationKey?.[1]),
+        ),
+    }) > 0;
+  async function confirmBulk() {
+    if (!bulkRequest || bulkSubmitting.current || statusPending) return;
+    bulkSubmitting.current = true;
+    try {
+      await bulkMutation.mutateAsync(bulkRequest);
+      setRowSelection({});
+      setBulkRequest(null);
+    } catch {
+      /* Preserve selection and confirmation for retry. */
+    } finally {
+      bulkSubmitting.current = false;
+    }
+  }
   const [deleting, setDeleting] = useState<Transaction | null>(null);
   const [dialog, setDialog] = useState<{ transaction?: Transaction } | null>(
     null,
   );
   const columns = useMemo<typeof transactionColumns>(
     () => [
+      {
+        id: 'select',
+        enableSorting: false,
+        header: ({ table }) => (
+          <Checkbox
+            aria-label="Select all eligible transactions on this page"
+            checked={
+              table.getIsAllPageRowsSelected()
+                ? true
+                : table.getIsSomePageRowsSelected()
+                  ? 'indeterminate'
+                  : false
+            }
+            disabled={
+              !table.getRowModel().rows.some((row) => row.getCanSelect())
+            }
+            onCheckedChange={(checked) =>
+              table.toggleAllPageRowsSelected(checked === true)
+            }
+          />
+        ),
+        cell: ({ row }) => (
+          <Checkbox
+            aria-label={`Select transaction for ${row.original.party}`}
+            checked={row.getIsSelected()}
+            disabled={!row.getCanSelect()}
+            onCheckedChange={(checked) => row.toggleSelected(checked === true)}
+          />
+        ),
+      },
       ...transactionColumns,
       {
         id: 'actions',
@@ -122,6 +194,7 @@ export function TransactionList() {
   ]);
   const [filters, setFilters] = useState<TransactionFilters>(EMPTY_FILTERS);
   const onFiltersChange = useCallback((next: TransactionFilters) => {
+    setRowSelection({});
     setFilters(next);
     setPagination((current) => ({ ...current, pageIndex: 0 }));
   }, []);
@@ -143,6 +216,7 @@ export function TransactionList() {
     !query.isFetching &&
     pagination.pageIndex > Math.max(0, data.totalPages - 1)
   ) {
+    setRowSelection({});
     setPagination({
       ...pagination,
       pageIndex: Math.max(0, data.totalPages - 1),
@@ -154,9 +228,20 @@ export function TransactionList() {
     columns,
     data: data?.transactions ?? [],
     getRowId: (row) => row._id,
-    state: { pagination, sorting },
-    onPaginationChange: setPagination,
+    state: { pagination, sorting, rowSelection },
+    onRowSelectionChange: setRowSelection,
+    enableRowSelection: (row) =>
+      !row.original.isLocked &&
+      !row.original.isDeleted &&
+      !statusPending &&
+      !query.isFetching &&
+      !query.isError,
+    onPaginationChange: (updater) => {
+      setRowSelection({});
+      setPagination(updater);
+    },
     onSortingChange: (updater) => {
+      setRowSelection({});
       setSorting(updater);
       setPagination((current) => ({ ...current, pageIndex: 0 }));
     },
@@ -169,6 +254,9 @@ export function TransactionList() {
     rowCount: data?.totalCount ?? 0,
     pageCount: data?.totalPages ?? 0,
   });
+  const selectedIds = (data?.transactions ?? [])
+    .filter((row) => rowSelection[row._id] && !row.isLocked && !row.isDeleted)
+    .map((row) => row._id);
   const busy = query.isFetching;
   // Use response metadata while previous rows remain visible during page transitions.
   const start = data?.transactions.length
@@ -179,6 +267,62 @@ export function TransactionList() {
     : 0;
   return (
     <TooltipProvider delayDuration={200}>
+      <AlertDialog
+        open={bulkRequest !== null}
+        onOpenChange={(open) => {
+          if (!open && !bulkSubmitting.current) setBulkRequest(null);
+        }}
+      >
+        <AlertDialogContent
+          onEscapeKeyDown={(event) => {
+            if (bulkSubmitting.current) event.preventDefault();
+          }}
+          aria-busy={bulkMutation.isPending}
+        >
+          <AlertDialogTitle className="text-xl font-semibold tracking-tight">
+            {bulkRequest?.isMatched ? 'Match' : 'Unmatch'} selected
+            transactions?
+          </AlertDialogTitle>
+          <AlertDialogDescription className="text-muted-foreground mt-2 text-sm">
+            Update the reconciliation status of{' '}
+            {bulkRequest?.transactionIds.length ?? 0} selected transactions.
+            Locked or deleted records may be skipped by the server.
+          </AlertDialogDescription>
+          {bulkMutation.isError && (
+            <p role="alert" className="text-destructive mt-4 text-sm">
+              {getErrorMessage(bulkMutation.error)}
+            </p>
+          )}
+          <div className="mt-5 flex flex-wrap justify-end gap-3 border-t pt-4">
+            <AlertDialogCancel asChild>
+              <Button variant="outline" disabled={bulkMutation.isPending}>
+                Cancel
+              </Button>
+            </AlertDialogCancel>
+            <AlertDialogAction asChild>
+              <Button
+                disabled={statusPending || busy}
+                onClick={(event) => {
+                  event.preventDefault();
+                  void confirmBulk();
+                }}
+              >
+                {bulkMutation.isPending && (
+                  <LoaderCircle
+                    className="size-4 animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                )}
+                {bulkMutation.isPending
+                  ? 'Updating…'
+                  : bulkRequest?.isMatched
+                    ? 'Match Selected'
+                    : 'Unmatch Selected'}
+              </Button>
+            </AlertDialogAction>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
       {deleting && (
         <DeleteTransactionDialog
           transaction={deleting}
@@ -210,7 +354,16 @@ export function TransactionList() {
               />
               Refresh
             </Button>
-            <TransactionPdfDialog request={{ ...filters, page: pagination.pageIndex + 1, limit: pagination.pageSize, sortBy: SORT_FIELDS.find((field) => field === sort?.id) ?? 'date', sortOrder: sort?.desc === false ? 'asc' : 'desc' }} />
+            <TransactionPdfDialog
+              request={{
+                ...filters,
+                page: pagination.pageIndex + 1,
+                limit: pagination.pageSize,
+                sortBy:
+                  SORT_FIELDS.find((field) => field === sort?.id) ?? 'date',
+                sortOrder: sort?.desc === false ? 'asc' : 'desc',
+              }}
+            />
             <Button onClick={() => setDialog({})}>
               <Plus aria-hidden="true" />
               Add Transaction
@@ -234,7 +387,10 @@ export function TransactionList() {
           ).map(({ key, label, icon: Icon }) => {
             const loading = query.isPending || query.isPlaceholderData;
             const raw = data?.totals?.[key];
-            const formatted = !query.isError && raw !== undefined ? formatTransactionAmount(raw) : null;
+            const formatted =
+              !query.isError && raw !== undefined
+                ? formatTransactionAmount(raw)
+                : null;
             const zero = formatted !== null && !/[1-9]/.test(formatted);
             const negative = formatted?.startsWith('−') ?? false;
             const unsigned = formatted?.replace(/^[+−-]/, '');
@@ -294,6 +450,42 @@ export function TransactionList() {
           })}
         </section>
         <TransactionFilterToolbar value={filters} onChange={onFiltersChange} />
+        {selectedIds.length > 0 && (
+          <div
+            role="region"
+            aria-label="Bulk transaction actions"
+            className="bg-primary/5 border-primary/15 flex flex-wrap items-center gap-2 rounded-xl border p-3"
+          >
+            <p
+              className="text-primary mr-auto text-sm font-medium"
+              aria-live="polite"
+            >
+              {selectedIds.length} selected on this page
+            </p>
+            {[true, false].map((isMatched) => (
+              <Button
+                key={String(isMatched)}
+                variant={isMatched ? 'default' : 'outline'}
+                className="h-9 text-xs"
+                disabled={statusPending || busy || query.isError}
+                onClick={() => {
+                  bulkMutation.reset();
+                  setBulkRequest({ transactionIds: selectedIds, isMatched });
+                }}
+              >
+                {isMatched ? 'Match Selected' : 'Unmatch Selected'}
+              </Button>
+            ))}
+            <Button
+              variant="ghost"
+              className="h-9 text-xs"
+              disabled={statusPending}
+              onClick={() => setRowSelection({})}
+            >
+              Clear Selection
+            </Button>
+          </div>
+        )}
         <section
           aria-label="Transaction listing"
           className="bg-card min-w-0 overflow-hidden rounded-xl border"
@@ -409,7 +601,7 @@ export function TransactionList() {
                 {query.isPending
                   ? Array.from({ length: pagination.pageSize }, (_, index) => (
                       <TableRow key={index} aria-hidden="true">
-                        {transactionColumns.map((_, column) => (
+                        {columns.map((_, column) => (
                           <TableCell key={column}>
                             <div className="bg-muted h-5 rounded motion-safe:animate-pulse" />
                           </TableCell>
@@ -429,7 +621,7 @@ export function TransactionList() {
                             key={cell.id}
                             className={cn(
                               row.original.isMatched === true &&
-                                'first:relative first:before:pointer-events-none first:before:absolute first:before:inset-y-0 first:before:left-0 first:before:border-l-2 first:before:border-l-primary',
+                                'first:before:border-l-primary first:relative first:before:pointer-events-none first:before:absolute first:before:inset-y-0 first:before:left-0 first:before:border-l-2',
                             )}
                           >
                             <table.FlexRender cell={cell} />
@@ -488,12 +680,13 @@ export function TransactionList() {
                   className="bg-background text-foreground focus-visible:ring-ring h-9 rounded-md border px-2 text-sm outline-none focus-visible:ring-2"
                   value={pagination.pageSize}
                   disabled={busy}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    setRowSelection({});
                     setPagination({
                       pageIndex: 0,
                       pageSize: Number(event.target.value),
-                    })
-                  }
+                    });
+                  }}
                 >
                   {PAGE_SIZES.map((size) => (
                     <option key={size} value={size}>

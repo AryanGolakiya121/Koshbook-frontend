@@ -81,6 +81,14 @@ export interface TransactionIdRequest {
 export interface UnlockTransactionRequest extends TransactionIdRequest {
   password: string;
 }
-export interface MatchTransactionRequest extends TransactionIdRequest {
+export interface MatchTransactionRequest {
+  transactionIds: string[];
   isMatched: boolean;
+}
+
+export interface MatchTransactionResult {
+  requestedCount?: number;
+  matchedCount?: number;
+  modifiedCount?: number;
+  skippedCount?: number;
 }

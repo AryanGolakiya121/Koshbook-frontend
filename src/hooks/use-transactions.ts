@@ -89,7 +89,13 @@ export function useTransactionStatusPending(transactionId: string) {
     useIsMutating({
       predicate: (mutation) =>
         mutation.options.mutationKey?.[0] === 'transactions' &&
-        mutation.options.mutationKey?.[2] === transactionId,
+        (mutation.options.mutationKey?.[2] === transactionId ||
+          (mutation.options.mutationKey?.[1] === 'match' &&
+            typeof mutation.state.variables === 'object' &&
+            mutation.state.variables !== null &&
+            'transactionIds' in mutation.state.variables &&
+            Array.isArray(mutation.state.variables.transactionIds) &&
+            mutation.state.variables.transactionIds.includes(transactionId))),
     }) > 0
   );
 }
@@ -124,21 +130,39 @@ export function useTransactionLock(
   });
 }
 
-export function useTransactionMatch(transactionId: string) {
+export function useTransactionMatch() {
   const client = useQueryClient();
   return useMutation({
-    mutationKey: ['transactions', 'match', transactionId],
-    mutationFn: (isMatched: boolean) =>
-      matchTransaction({ transactionId, isMatched }),
+    mutationKey: ['transactions', 'match'],
+    mutationFn: matchTransaction,
     retry: false,
-    onSuccess: async (_data, isMatched) => {
+    onSuccess: async (result) => {
       await Promise.all([
         client.invalidateQueries({ queryKey: ['dashboard'] }),
         client.invalidateQueries({ queryKey: ['transactions'] }),
+        client.invalidateQueries({ queryKey: ['banks'] }),
       ]);
-      toast.success(
-        isMatched ? 'Transaction matched.' : 'Transaction unmatched.',
-      );
+      const counts = [
+        [result?.modifiedCount, 'updated'],
+        [result?.matchedCount, 'eligible'],
+        [result?.skippedCount, 'skipped'],
+        [result?.requestedCount, 'requested'],
+      ]
+        .filter(
+          ([count]) =>
+            typeof count === 'number' && Number.isInteger(count) && count >= 0,
+        )
+        .map(([count, label]) => `${count} ${label}`);
+      if (counts.length) {
+        const message = counts.join(' · ');
+        if (typeof result?.skippedCount === 'number' && result.skippedCount > 0)
+          toast.warning(message);
+        else toast.success(message);
+      } else {
+        toast.success(
+          'Match status request completed. The latest transaction statuses have been refreshed.',
+        );
+      }
     },
     onError: (error) => toast.error(getErrorMessage(error)),
   });

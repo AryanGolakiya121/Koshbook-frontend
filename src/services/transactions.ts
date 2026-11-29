@@ -12,6 +12,7 @@ import type {
   TransactionIdRequest,
   UnlockTransactionRequest,
   MatchTransactionRequest,
+  MatchTransactionResult,
   UpdateTransactionRequest,
   TransactionBankOption,
   TransactionList,
@@ -88,8 +89,12 @@ export async function unlockTransaction(
 }
 export async function matchTransaction(
   request: MatchTransactionRequest,
-): Promise<void> {
+): Promise<MatchTransactionResult | null> {
   const { error } = matchTransactionSchema.validate(request);
   if (error) throw new ApiError(error.message, null);
-  await api.patch('/transaction/match', request);
+  const { data } = await api.patch<ApiResponse<MatchTransactionResult | null>>(
+    '/transaction/match',
+    request,
+  );
+  return data.data ?? null;
 }

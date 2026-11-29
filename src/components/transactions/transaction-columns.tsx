@@ -1,4 +1,5 @@
 import {
+  rowSelectionFeature,
   rowPaginationFeature,
   rowSortingFeature,
   tableFeatures,
@@ -17,6 +18,7 @@ import {
 } from '@/utils/transaction-format';
 
 export const transactionFeatures = tableFeatures({
+  rowSelectionFeature,
   rowPaginationFeature,
   rowSortingFeature,
 });

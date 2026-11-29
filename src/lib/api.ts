@@ -4,7 +4,7 @@ import { env } from '@/lib/env';
 import { normalizeApiError } from '@/lib/api-error';
 
 export const api = axios.create({
-  baseURL: env.NEXT_BACKEND_API_URL.replace(/\/$/, ''),
+  baseURL: env.NEXT_PUBLIC_API_URL.replace(/\/$/, ''),
   withCredentials: true,
   timeout: 15_000,
   headers: { Accept: 'application/json' },

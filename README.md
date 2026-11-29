@@ -17,7 +17,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open http://localhost:3000. Set `NEXT_PUBLIC_API_URL` to the API base URL including
+Open http://localhost:3000. Set `NEXT_BACKEND_API_URL` to the API base URL including
 `/api/v1`, for example `http://localhost:4100/api/v1`. Joi validates this variable
 when Next.js starts or builds. Public variables are embedded at build time; never
 put secrets in them, and rebuild after changing the deployment API URL.

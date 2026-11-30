@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import ts from 'typescript';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryCache } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
 
 const projectRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -42,7 +42,9 @@ const { loginSchema } = load('src/validations/auth.ts');
 const { ApiError, isUnauthorized, normalizeApiError } = load(
   'src/lib/api-error.ts',
 );
-const { setSession } = load('src/lib/auth-cache.ts');
+const { setSession, recheckSession, sessionRevision } = load(
+  'src/lib/auth-cache.ts',
+);
 const { AUTH_QUERY_KEY, AUTH_ENDPOINTS } = load('src/constants/auth.ts');
 
 const admin = {
@@ -164,4 +166,53 @@ test('auth endpoints match the inspected backend route mounts', () => {
     profile: '/account/profile',
     logout: '/account/logout',
   });
+});
+
+test('unknown session verification is deduplicated and fresh verified data is reused', async () => {
+  const client = new QueryClient();
+  let requests = 0;
+  const options = {
+    queryKey: AUTH_QUERY_KEY,
+    queryFn: async () => {
+      requests++;
+      return admin;
+    },
+    staleTime: 300_000,
+  };
+  await Promise.all([client.fetchQuery(options), client.fetchQuery(options)]);
+  await client.fetchQuery(options);
+  assert.equal(requests, 1);
+  client.clear();
+});
+
+test('unauthorized verification resolves the cache to signed out', async () => {
+  const client = new QueryClient({
+    queryCache: new QueryCache({
+      onError: () => setSession(client, null, false),
+    }),
+  });
+  await client
+    .fetchQuery({
+      queryKey: AUTH_QUERY_KEY,
+      queryFn: async () => {
+        throw new ApiError('Unauthorized', 401);
+      },
+      retry: false,
+    })
+    .catch(() => undefined);
+  assert.equal(client.getQueryData(AUTH_QUERY_KEY), null);
+  assert.equal(client.getQueryState(AUTH_QUERY_KEY).status, 'success');
+  client.clear();
+});
+
+test('cross-tab recheck discards identity and private caches and advances session revision', () => {
+  const client = new QueryClient();
+  setSession(client, admin, false);
+  client.setQueryData(['transactions'], ['private']);
+  const previous = sessionRevision(client);
+  recheckSession(client);
+  assert.equal(client.getQueryData(AUTH_QUERY_KEY), undefined);
+  assert.equal(client.getQueryData(['transactions']), undefined);
+  assert.ok(sessionRevision(client) > previous);
+  client.clear();
 });

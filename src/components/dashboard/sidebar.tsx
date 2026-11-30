@@ -14,9 +14,15 @@ export function Sidebar({
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div
+      <Link
+        href="/dashboard"
+        onClick={() => onNavigate?.()}
+        aria-label="Koshbook — Go to dashboard"
+        title={collapsed ? 'Koshbook' : undefined}
         className={cn(
           'flex h-18 shrink-0 items-center gap-3 border-b px-5',
+          'transition-colors hover:bg-accent/50',
+          'outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
           collapsed && 'justify-center px-0',
         )}
       >
@@ -31,7 +37,7 @@ export function Sidebar({
         >
           Koshbook
         </span>
-      </div>
+      </Link>
       <nav
         aria-label="Main navigation"
         className="min-h-0 flex-1 overflow-y-auto px-3 py-5"

@@ -13,8 +13,9 @@ import type { LoginCredentials } from '@/types/auth';
 
 export function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
-  const submissionLock = useRef(false);
+
   const login = useLogin();
+  const submitting = useRef(false);
   const {
     register,
     handleSubmit,
@@ -25,17 +26,17 @@ export function LoginForm() {
   });
   const busy = isSubmitting || login.isPending;
 
-  async function onSubmit(credentials: LoginCredentials) {
-    if (submissionLock.current) return;
-    submissionLock.current = true;
+  const onSubmit = async (values: LoginCredentials) => {
+    if (submitting.current) return;
+    submitting.current = true;
     try {
-      await login.mutateAsync(credentials);
+      await login.mutateAsync(values);
     } catch {
-      /* Error is shown inline and announced by the mutation's toast. */
+      /* The shared mutation reports the error. */
     } finally {
-      submissionLock.current = false;
+      submitting.current = false;
     }
-  }
+  };
 
   return (
     <form
@@ -107,14 +108,16 @@ export function LoginForm() {
           {errors.password?.message}
         </p>
       </div>
-      <Button type="submit" disabled={busy} className="h-12 w-full text-base">
-        {busy && (
-          <LoaderCircle
-            className="animate-spin motion-reduce:animate-none"
-            aria-hidden="true"
-          />
+
+      <Button type="submit" disabled={busy} className="w-full">
+        {login.isPending ? (
+          <>
+            <LoaderCircle className="size-4 animate-spin" />
+            Signing in...
+          </>
+        ) : (
+          'Sign in'
         )}
-        {busy ? 'Signing in…' : 'Sign in'}
       </Button>
       <div className="min-h-20 pt-4" aria-live="polite">
         {login.isError && (

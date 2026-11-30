@@ -4,8 +4,10 @@ import { DashboardShell } from '@/components/dashboard/dashboard-shell';
 
 export default function ProtectedLayout({ children }: { children: ReactNode }) {
   return (
-    <AuthGate access="admin">
-      <DashboardShell>{children}</DashboardShell>
+    <AuthGate>
+      <DashboardShell>
+        {children}
+        </DashboardShell>
     </AuthGate>
   );
 }

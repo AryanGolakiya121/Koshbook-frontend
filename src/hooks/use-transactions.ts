@@ -90,6 +90,8 @@ export function useTransactionStatusPending(transactionId: string) {
       predicate: (mutation) =>
         mutation.options.mutationKey?.[0] === 'transactions' &&
         (mutation.options.mutationKey?.[2] === transactionId ||
+          (Array.isArray(mutation.options.mutationKey?.[2]) &&
+            mutation.options.mutationKey[2].includes(transactionId)) ||
           (mutation.options.mutationKey?.[1] === 'match' &&
             typeof mutation.state.variables === 'object' &&
             mutation.state.variables !== null &&
@@ -101,30 +103,33 @@ export function useTransactionStatusPending(transactionId: string) {
 }
 
 export function useTransactionLock(
-  transactionId: string,
+  transactionIds: string[],
   unlocking: boolean,
   readPassword: () => string,
 ) {
   const client = useQueryClient();
   return useMutation({
-    mutationKey: ['transactions', unlocking ? 'unlock' : 'lock', transactionId],
+    mutationKey: [
+      'transactions',
+      unlocking ? 'unlock' : 'lock',
+      transactionIds,
+    ],
     // Read the password only when submitting; never retain it as mutation variables.
     mutationFn: () =>
       unlocking
-        ? unlockTransaction({ transactionId, password: readPassword() })
-        : lockTransaction({ transactionId }),
+        ? unlockTransaction({ transactionIds, password: readPassword() })
+        : lockTransaction({ transactionIds }),
     gcTime: 0,
     retry: false,
-    onSuccess: async () => {
+    onSuccess: async (message) => {
       await Promise.all([
         client.invalidateQueries({ queryKey: ['dashboard'] }),
         client.invalidateQueries({ queryKey: ['transactions'] }),
+        client.invalidateQueries({ queryKey: ['banks'] }),
       ]);
-      toast.success(
-        unlocking
-          ? 'Transaction unlocked successfully.'
-          : 'Transaction locked successfully.',
-      );
+      toast.success(message, {
+        description: 'The latest transaction statuses have been refreshed.',
+      });
     },
     onError: (error) => toast.error(getErrorMessage(error)),
   });

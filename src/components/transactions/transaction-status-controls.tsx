@@ -31,7 +31,7 @@ import {
 } from '@/validations/transaction';
 import { getErrorMessage } from '@/lib/api-error';
 import { formatTransactionAmount } from '@/utils/transaction-format';
-import type { Transaction, TransactionIdRequest } from '@/types/transaction';
+import type { Transaction, TransactionIdsRequest } from '@/types/transaction';
 
 export function TransactionMatchControl({
   transaction,
@@ -133,7 +133,8 @@ export function TransactionLockControl({
       </Tooltip>
       {selected && (
         <TransactionLockDialog
-          transaction={selected}
+          transactions={[selected]}
+          unlocking={selected.isLocked}
           onClose={() => setSelected(null)}
         />
       )}
@@ -141,14 +142,21 @@ export function TransactionLockControl({
   );
 }
 
-function TransactionLockDialog({
-  transaction,
+export function TransactionLockDialog({
+  transactions,
+  unlocking,
+  onSuccess,
   onClose,
 }: {
-  transaction: Transaction;
+  transactions: Transaction[];
+  unlocking: boolean;
+  onSuccess?: () => void;
   onClose: () => void;
 }) {
-  const unlocking = transaction.isLocked;
+  const transaction = transactions.length === 1 ? transactions[0] : undefined;
+  const transactionIds = transactions
+    .filter((row) => !row.isDeleted && row.isLocked === unlocking)
+    .map((row) => row._id);
   const action = unlocking ? 'Unlock' : 'Lock';
   const id = useId();
   const [visible, setVisible] = useState(false);
@@ -160,17 +168,17 @@ function TransactionLockDialog({
     getValues,
     reset,
     formState: { errors, isSubmitting },
-  } = useForm<TransactionIdRequest & { password?: string }>({
+  } = useForm<TransactionIdsRequest & { password?: string }>({
     resolver: joiResolver(
       unlocking ? unlockTransactionSchema : lockTransactionSchema,
       { abortEarly: false },
     ),
     defaultValues: unlocking
-      ? { transactionId: transaction._id, password: '' }
-      : { transactionId: transaction._id },
+      ? { transactionIds, password: '' }
+      : { transactionIds },
   });
   const mutation = useTransactionLock(
-    transaction._id,
+    transactionIds,
     unlocking,
     () => getValues('password') ?? '',
   );
@@ -182,12 +190,13 @@ function TransactionLockDialog({
     onClose();
   }
   async function submit() {
-    if (submitting.current || transaction.isDeleted) return;
+    if (submitting.current || transactionIds.length === 0) return;
     submitting.current = true;
     try {
       await mutation.mutateAsync();
       reset();
       setVisible(false);
+      onSuccess?.();
       onClose();
     } catch {
       /* Keep the dialog open; the mutation reports the API error. */
@@ -212,18 +221,27 @@ function TransactionLockDialog({
         }}
       >
         <AlertDialogTitle className="text-xl font-semibold tracking-tight">
-          {action} transaction?
+          {action} {transaction ? 'transaction' : 'selected transactions'}?
         </AlertDialogTitle>
         <AlertDialogDescription className="text-muted-foreground mt-2 text-sm">
+          {transactionIds.length} eligible{' '}
+          {transactionIds.length === 1 ? 'transaction' : 'transactions'}.{' '}
           {unlocking
-            ? 'Enter your admin password to allow changes to this transaction.'
-            : 'Lock this transaction to prevent edits, deletion and reconciliation changes.'}
+            ? 'Enter your admin password once to allow changes to the eligible transactions.'
+            : 'Lock the eligible transactions to prevent edits, deletion and reconciliation changes.'}
         </AlertDialogDescription>
         <div className="bg-muted/30 my-5 flex flex-wrap justify-between gap-3 rounded-lg border p-4 text-sm">
-          <span className="min-w-0 wrap-break-word">{transaction.party}</span>
+          <span className="min-w-0 wrap-break-word">
+            {transaction?.party ??
+              `${transactionIds.length} eligible transactions`}
+          </span>
           <span className="font-medium tabular-nums">
-            {formatTransactionAmount(transaction.amount, transaction.type) ??
-              '—'}
+            {transaction
+              ? (formatTransactionAmount(
+                  transaction.amount,
+                  transaction.type,
+                ) ?? '—')
+              : `${action} selected`}
           </span>
         </div>
         <form
@@ -276,9 +294,9 @@ function TransactionLockDialog({
               )}
             </div>
           )}
-          {errors.transactionId && (
+          {errors.transactionIds && (
             <p role="alert" className="text-destructive text-sm">
-              {errors.transactionId.message}
+              {errors.transactionIds.message}
             </p>
           )}
           {mutation.isError && (
@@ -295,7 +313,10 @@ function TransactionLockDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={busy || transaction.isDeleted}>
+            <Button
+              type="submit"
+              disabled={busy || transactionIds.length === 0}
+            >
               {busy && (
                 <LoaderCircle
                   className="size-4 animate-spin motion-reduce:animate-none"
@@ -304,7 +325,7 @@ function TransactionLockDialog({
               )}
               {busy
                 ? `${unlocking ? 'Unlocking' : 'Locking'}…`
-                : `${action} Transaction`}
+                : `${action} ${transaction ? 'Transaction' : 'Selected'}`}
             </Button>
           </div>
         </form>

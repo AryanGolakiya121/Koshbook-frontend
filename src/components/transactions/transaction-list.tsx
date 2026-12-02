@@ -9,6 +9,8 @@ import {
 } from '@tanstack/react-table';
 import {
   LoaderCircle,
+  LockKeyhole,
+  LockKeyholeOpen,
   Trash2,
   MoreHorizontal,
   Pencil,
@@ -60,6 +62,7 @@ import {
   transactionFeatures,
 } from '@/components/transactions/transaction-columns';
 import { useTransactions, useTransactionMatch } from '@/hooks/use-transactions';
+import { TransactionLockDialog } from '@/components/transactions/transaction-status-controls';
 import { DeleteTransactionDialog } from '@/components/transactions/delete-transaction-dialog';
 import { TransactionPdfDialog } from '@/components/transactions/transaction-pdf-dialog';
 import { TransactionDialog } from '@/components/transactions/add-transaction-dialog';
@@ -78,8 +81,8 @@ import { formatTransactionAmount } from '@/utils/transaction-format';
 
 export function TransactionList() {
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
-  const [bulkRequest, setBulkRequest] =
-    useState<MatchTransactionRequest | null>(null);
+  const [bulkRequest, setBulkRequest] = useState<MatchTransactionRequest | null>(null);
+  const [bulkLock, setBulkLock] = useState<{ transactions: Transaction[]; unlocking: boolean;} | null>(null);
   const bulkMutation = useTransactionMatch();
   const bulkSubmitting = useRef(false);
   const statusPending =
@@ -231,7 +234,6 @@ export function TransactionList() {
     state: { pagination, sorting, rowSelection },
     onRowSelectionChange: setRowSelection,
     enableRowSelection: (row) =>
-      !row.original.isLocked &&
       !row.original.isDeleted &&
       !statusPending &&
       !query.isFetching &&
@@ -254,9 +256,14 @@ export function TransactionList() {
     rowCount: data?.totalCount ?? 0,
     pageCount: data?.totalPages ?? 0,
   });
-  const selectedIds = (data?.transactions ?? [])
-    .filter((row) => rowSelection[row._id] && !row.isLocked && !row.isDeleted)
-    .map((row) => row._id);
+  const selectedTransactions = (data?.transactions ?? []).filter(
+    (row) => rowSelection[row._id] && !row.isDeleted,
+  );
+  const unlockedTransactions = selectedTransactions.filter(
+    (row) => !row.isLocked,
+  );
+  const lockedTransactions = selectedTransactions.filter((row) => row.isLocked);
+  const unlockedIds = unlockedTransactions.map((row) => row._id);
   const busy = query.isFetching;
   // Use response metadata while previous rows remain visible during page transitions.
   const start = data?.transactions.length
@@ -285,8 +292,9 @@ export function TransactionList() {
           </AlertDialogTitle>
           <AlertDialogDescription className="text-muted-foreground mt-2 text-sm">
             Update the reconciliation status of{' '}
-            {bulkRequest?.transactionIds.length ?? 0} selected transactions.
-            Locked or deleted records may be skipped by the server.
+            {bulkRequest?.transactionIds.length ?? 0} eligible selected
+            transactions. Locked or deleted records may be skipped by the
+            server.
           </AlertDialogDescription>
           {bulkMutation.isError && (
             <p role="alert" className="text-destructive mt-4 text-sm">
@@ -323,6 +331,14 @@ export function TransactionList() {
           </div>
         </AlertDialogContent>
       </AlertDialog>
+      {bulkLock && (
+        <TransactionLockDialog
+          transactions={bulkLock.transactions}
+          unlocking={bulkLock.unlocking}
+          onSuccess={() => setRowSelection({})}
+          onClose={() => setBulkLock(null)}
+        />
+      )}
       {deleting && (
         <DeleteTransactionDialog
           transaction={deleting}
@@ -450,7 +466,7 @@ export function TransactionList() {
           })}
         </section>
         <TransactionFilterToolbar value={filters} onChange={onFiltersChange} />
-        {selectedIds.length > 0 && (
+        {selectedTransactions.length > 0 && (
           <div
             role="region"
             aria-label="Bulk transaction actions"
@@ -460,22 +476,52 @@ export function TransactionList() {
               className="text-primary mr-auto text-sm font-medium"
               aria-live="polite"
             >
-              {selectedIds.length} selected on this page
+              {selectedTransactions.length} selected on this page
             </p>
             {[true, false].map((isMatched) => (
               <Button
                 key={String(isMatched)}
                 variant={isMatched ? 'default' : 'outline'}
                 className="h-9 text-xs"
-                disabled={statusPending || busy || query.isError}
+                disabled={
+                  statusPending ||
+                  busy ||
+                  query.isError ||
+                  unlockedIds.length === 0
+                }
                 onClick={() => {
                   bulkMutation.reset();
-                  setBulkRequest({ transactionIds: selectedIds, isMatched });
+                  setBulkRequest({ transactionIds: unlockedIds, isMatched });
                 }}
               >
                 {isMatched ? 'Match Selected' : 'Unmatch Selected'}
               </Button>
             ))}
+            {[false, true].map((unlocking) => {
+              const eligible = unlocking
+                ? lockedTransactions
+                : unlockedTransactions;
+              const Icon = unlocking ? LockKeyholeOpen : LockKeyhole;
+              return (
+                <Button
+                  key={String(unlocking)}
+                  variant="outline"
+                  className="h-9 text-xs"
+                  disabled={
+                    statusPending ||
+                    busy ||
+                    query.isError ||
+                    eligible.length === 0
+                  }
+                  onClick={() =>
+                    setBulkLock({ transactions: eligible, unlocking })
+                  }
+                >
+                  <Icon className="size-4" aria-hidden="true" />
+                  {unlocking ? 'Unlock Selected' : 'Lock Selected'}
+                </Button>
+              );
+            })}
             <Button
               variant="ghost"
               className="h-9 text-xs"

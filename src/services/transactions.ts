@@ -9,7 +9,7 @@ import { api } from '@/lib/api';
 import type { ApiResponse } from '@/types/auth';
 import type {
   AddTransactionRequest,
-  TransactionIdRequest,
+  TransactionIdsRequest,
   UnlockTransactionRequest,
   MatchTransactionRequest,
   MatchTransactionResult,
@@ -74,18 +74,26 @@ export async function deleteTransaction(transactionId: string): Promise<void> {
 }
 
 export async function lockTransaction(
-  request: TransactionIdRequest,
-): Promise<void> {
+  request: TransactionIdsRequest,
+): Promise<string> {
   const { error } = lockTransactionSchema.validate(request);
   if (error) throw new ApiError(error.message, null);
-  await api.patch('/transaction/lock/', request);
+  const { data } = await api.patch<ApiResponse<null>>(
+    '/transaction/lock',
+    request,
+  );
+  return data.message;
 }
 export async function unlockTransaction(
   request: UnlockTransactionRequest,
-): Promise<void> {
+): Promise<string> {
   const { error } = unlockTransactionSchema.validate(request);
   if (error) throw new ApiError(error.message, null);
-  await api.post('/transaction/unlock', request);
+  const { data } = await api.post<ApiResponse<null>>(
+    '/transaction/unlock',
+    request,
+  );
+  return data.message;
 }
 export async function matchTransaction(
   request: MatchTransactionRequest,

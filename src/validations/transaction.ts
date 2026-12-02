@@ -2,7 +2,7 @@ import Joi from 'joi';
 import { format, isValid, parse } from 'date-fns';
 import type {
   AddTransactionRequest,
-  TransactionIdRequest,
+  TransactionIdsRequest,
   UnlockTransactionRequest,
   MatchTransactionRequest,
   UpdateTransactionRequest,
@@ -116,20 +116,22 @@ export const deleteTransactionIdSchema = Joi.string()
     'any.required': 'Transaction ID is required.',
   });
 
-export const lockTransactionSchema = Joi.object<TransactionIdRequest>({
-  transactionId: deleteTransactionIdSchema,
+const transactionIdsSchema = Joi.array()
+  .items(deleteTransactionIdSchema)
+  .min(1)
+  .required();
+
+export const lockTransactionSchema = Joi.object<TransactionIdsRequest>({
+  transactionIds: transactionIdsSchema,
 });
 export const unlockTransactionSchema = Joi.object<UnlockTransactionRequest>({
-  transactionId: deleteTransactionIdSchema,
+  transactionIds: transactionIdsSchema,
   password: Joi.string().required().messages({
     'string.empty': 'Enter your admin password.',
     'any.required': 'Enter your admin password.',
   }),
 });
 export const matchTransactionSchema = Joi.object<MatchTransactionRequest>({
-  transactionIds: Joi.array()
-    .items(deleteTransactionIdSchema)
-    .min(1)
-    .required(),
+  transactionIds: transactionIdsSchema,
   isMatched: Joi.boolean().strict().required(),
 });

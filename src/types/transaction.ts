@@ -15,7 +15,8 @@ export interface Transaction {
   type: 'Credit' | 'Debit';
 }
 
-export type TransactionSortField = 'date' | 'party' | 'firm' | 'amount' | 'createdAt';
+export type TransactionSortField =
+  'date' | 'party' | 'firm' | 'amount' | 'createdAt';
 
 export interface TransactionFilters {
   search: string;
@@ -75,10 +76,10 @@ export interface UpdateTransactionRequest extends Partial<AddTransactionRequest>
   transactionId: string;
 }
 
-export interface TransactionIdRequest {
-  transactionId: string;
+export interface TransactionIdsRequest {
+  transactionIds: string[];
 }
-export interface UnlockTransactionRequest extends TransactionIdRequest {
+export interface UnlockTransactionRequest extends TransactionIdsRequest {
   password: string;
 }
 export interface MatchTransactionRequest {

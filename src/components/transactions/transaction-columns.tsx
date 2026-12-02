@@ -23,7 +23,7 @@ export const transactionFeatures = tableFeatures({
   rowSortingFeature,
 });
 export const PAGE_SIZES = [10, 25, 50, 100] as const;
-export const SORT_FIELDS = ['date', 'party', 'firm', 'amount'] as const;
+export const SORT_FIELDS = ['date', 'party', 'amount', 'createdAt'] as const;
 
 type TransactionType = 'Credit' | 'Debit';
 const tone: Record<TransactionType, string> = {

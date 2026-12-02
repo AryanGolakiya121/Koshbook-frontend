@@ -15,7 +15,7 @@ export interface Transaction {
   type: 'Credit' | 'Debit';
 }
 
-export type TransactionSortField = 'date' | 'party' | 'firm' | 'amount';
+export type TransactionSortField = 'date' | 'party' | 'firm' | 'amount' | 'createdAt';
 
 export interface TransactionFilters {
   search: string;

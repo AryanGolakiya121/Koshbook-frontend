@@ -204,7 +204,7 @@ export function TransactionList() {
     ...filters,
     page: pagination.pageIndex + 1,
     limit: pagination.pageSize,
-    sortBy: SORT_FIELDS.find((field) => field === sort?.id) ?? 'date',
+    sortBy: SORT_FIELDS.find((field) => field === sort?.id) ?? 'createdAt',
     sortOrder: sort?.desc === false ? 'asc' : 'desc',
   });
   const data = query.data;
